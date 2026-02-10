@@ -1,0 +1,23 @@
+# Core Dependencies
+pybluez>=0.23               # Bluetooth communication
+pygame>=2.5.0              # Game development & input
+pillow>=10.0.0             # Image processing
+numpy>=1.24.0              # For game algorithms
+pyserial>=3.5              # Serial communication for hardware
+
+# Hardware-specific (for Raspberry Pi)
+RPi.GPIO>=0.7.0            # GPIO control
+adafruit-circuitpython-ssd1306>=2.12.4  # OLED displays
+smbus2>=0.4.0              # I2C communication
+
+# Utilities
+psutil>=5.9.0              # System monitoring
+pyyaml>=6.0                # Configuration files
+colorama>=0.4.6            # Terminal colors
+tqdm>=4.65.0               # Progress bars
+
+# Development
+pytest>=7.0.0
+pytest-cov>=4.0.0
+black>=23.0.0              # Code formatting
+flake8>=6.0.0              # Linting
