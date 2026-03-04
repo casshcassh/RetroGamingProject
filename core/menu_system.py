@@ -1,5 +1,6 @@
 # core/menu_system.py
 
+import json
 import pygame
 import os
 from enum import Enum

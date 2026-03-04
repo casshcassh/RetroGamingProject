@@ -1,15 +1,8 @@
+# hardware/__init__.py
 """
-Hardware module for Retro Gaming System
+Hardware module for RetroGamingProject
 """
 
-__all__ = [
-    'GPIOController',
-    'DisplayManager',
-    'BatteryMonitor',
-    'LEDController'
-]
+from .gpio_controller import GPIOController, ButtonEvent, ButtonState
 
-from .gpio_controller import GPIOController
-from .display_manager import DisplayManager
-from .battery_monitor import BatteryMonitor
-from .led_controller import LEDController
+__all__ = ['GPIOController', 'ButtonEvent', 'ButtonState']

@@ -1,0 +1,83 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Virtual Environment
+venv/
+env/
+.env
+.venv
+.virtualenv/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.project
+*.pydevproject
+.settings/
+
+# OS
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Windows
+Desktop.ini
+
+# Project specific
+*.log
+logs/
+temp/
+tmp/
+*.tmp
+*.temp
+.cache/
+
+# Assets (exclude large files unless they're small)
+# Keep these commented unless you have large asset files
+# assets/sounds/*.wav
+# assets/backgrounds/*.png
+
+# Configuration files with sensitive data
+config/secrets.py
+config/private_keys.json
+*.key
+*.pem
+.env
+.env.local
+.env.*.local
+
+# Database files
+*.db
+*.sqlite3
+
+# Raspberry Pi / Hardware
+/firmware/
+/flash/
+/boot/

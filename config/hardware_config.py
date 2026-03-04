@@ -22,13 +22,7 @@ class HardwareConfig:
         'R2': 23,
     }
     
-    # Analog inputs (if using ADC)
-    ANALOG_PINS = {
-        'JOY_X': 0,    # MCP3008 channel 0
-        'JOY_Y': 1,    # MCP3008 channel 1
-        'BATTERY': 2,  # MCP3008 channel 2
-    }
-    
+
     # Display pins (SPI interface)
     DISPLAY_PINS = {
         'DC': 24,
@@ -44,10 +38,11 @@ class HardwareConfig:
         'BATTERY_LOW': 9,
     }
     
-    # Audio pins (PWM or I2S)
-    AUDIO = {
-        'PWM_PIN': 13,  # For simple PWM audio
-        'I2S_BCLK': 18,  # For I2S DAC
-        'I2S_LRCLK': 19,
-        'I2S_DATA': 21,
+    # Audio pins
+    AUDIO_CONFIG = {
+    'ENABLED': True,
+    'METHOD': 'pwm',
+    'OUTPUT_PIN': 18,        # GPIO 18 → Amplifier IN+
+    'GROUND_PIN': 'any',     # Any GND pin → Amplifier GND
+    'VOLUME': 75,            # Initial volume (0-100)
     }
