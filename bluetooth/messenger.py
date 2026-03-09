@@ -1,376 +1,177 @@
-# bluetooth/messenger.py
+"""
+Bluetooth messenger for device-to-device communication
+Auto-selects between real and mock implementation
+"""
 
-import os
-import bluetooth
-import json
 import threading
-import queue
 import time
-from datetime import datetime
-from typing import List, Dict, Optional, Callable
-import hashlib
+import platform
+from typing import List, Dict, Any, Optional
+
+# Detect if running on Windows (where real bluetooth isn't available)
+IS_WINDOWS = platform.system() == 'Windows'
+
+if IS_WINDOWS:
+    # Use mock bluetooth on Windows
+    import sys
+    import os
+    # Add the project root to path if needed
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from tests.mock_bluetooth import discover_devices, lookup_name, BluetoothSocket
+    import tests.mock_bluetooth as bluetooth
+    print("ℹ Using mock Bluetooth for Windows development")
+else:
+    # Use real bluetooth on Raspberry Pi
+    import bluetooth
+    print("✓ Using real Bluetooth on Raspberry Pi")
 
 class BluetoothMessenger:
-    def __init__(self, device_name="RetroGame"):
+    """Bluetooth messenger for device communication"""
+    
+    def __init__(self, device_name: str = "RetroGame"):
         self.device_name = device_name
-        self.uuid = "94f39d29-7d6d-437d-973b-fba39e49d4ee"
-        self.server_socket = None
-        self.client_socket = None
+        self.messages: List[Dict] = []
         self.running = False
-        self.message_queue = queue.Queue()
-        self.callbacks = []
-        
-        # Message storage
-        self.messages = []
-        self.max_messages = 100
-        
-        # Threads
-        self.server_thread = None
-        self.receiver_thread = None
-        
-        # Security
-        self.paired_devices = self.load_paired_devices()
+        self.thread: Optional[threading.Thread] = None
+        self.server_socket = None
+        self.client_sockets = []
         
     def start_service(self):
-        """Start Bluetooth messaging service"""
+        """Start Bluetooth service as a server"""
         self.running = True
-        
-        # Set device name
-        try:
-            bluetooth.set_advertisement_name(self.device_name)
-        except:
-            pass  # May not work on all systems
-        
-        # Start server thread
-        self.server_thread = threading.Thread(target=self._run_server, daemon=True)
-        self.server_thread.start()
-        
-        # Start receiver thread
-        self.receiver_thread = threading.Thread(target=self._process_queue, daemon=True)
-        self.receiver_thread.start()
-        
+        self.thread = threading.Thread(target=self._run_server, daemon=True)
+        self.thread.start()
         print(f"Bluetooth service started as '{self.device_name}'")
     
     def _run_server(self):
-        """Run Bluetooth server to accept connections"""
-        self.server_socket = bluetooth.BluetoothSocket(bluetooth.RFCOMM)
-        self.server_socket.bind(("", bluetooth.PORT_ANY))
-        self.server_socket.listen(1)
-        
-        port = self.server_socket.getsockname()[1]
-        
-        # Advertise service
-        bluetooth.advertise_service(
-            self.server_socket,
-            "RetroMessenger",
-            service_id=self.uuid,
-            service_classes=[self.uuid, bluetooth.SERIAL_PORT_CLASS],
-            profiles=[bluetooth.SERIAL_PORT_PROFILE]
-        )
-        
-        print(f"Waiting for connection on RFCOMM channel {port}")
-        
-        while self.running:
-            try:
-                client_sock, client_info = self.server_socket.accept()
-                print(f"Accepted connection from {client_info}")
-                
-                # Handle client in separate thread
-                client_thread = threading.Thread(
-                    target=self._handle_client,
-                    args=(client_sock, client_info),
-                    daemon=True
-                )
-                client_thread.start()
-                
-            except bluetooth.BluetoothError as e:
-                if self.running:
-                    print(f"Bluetooth error: {e}")
-                break
-            except Exception as e:
-                print(f"Unexpected error: {e}")
-                break
-    
-    def _handle_client(self, client_sock, client_info):
-        """Handle individual client connection"""
+        """Run Bluetooth server (runs in background thread)"""
         try:
-            while True:
-                data = client_sock.recv(1024)
-                if not data:
-                    break
+            # Create server socket
+            self.server_socket = BluetoothSocket(bluetooth.RFCOMM)
+            self.server_socket.bind(("", 1))  # Bind to any address, port 1
+            self.server_socket.listen(1)
+            
+            print(f"Bluetooth server listening on RFCOMM channel 1")
+            
+            while self.running:
+                try:
+                    # Accept connection (non-blocking with timeout)
+                    self.server_socket.settimeout(1.0)
+                    client_socket, client_info = self.server_socket.accept()
+                    print(f"Connection from {client_info}")
                     
-                # Parse message
-                message = json.loads(data.decode('utf-8'))
-                
-                # Verify checksum
-                if self.verify_message(message):
-                    message['received_at'] = datetime.now().isoformat()
-                    message['sender_address'] = client_info[0]
-                    message['read'] = False
+                    # Handle client in a new thread
+                    client_thread = threading.Thread(
+                        target=self._handle_client,
+                        args=(client_socket,),
+                        daemon=True
+                    )
+                    client_thread.start()
+                    self.client_sockets.append(client_socket)
                     
-                    # Add to message queue
-                    self.message_queue.put(('message', message))
+                except Exception as e:
+                    # Timeout or other error - just continue
+                    pass
                     
-                    # Send acknowledgement
-                    ack = {'status': 'received', 'message_id': message.get('id')}
-                    client_sock.send(json.dumps(ack).encode('utf-8'))
-                
         except Exception as e:
-            print(f"Error handling client: {e}")
-        finally:
-            client_sock.close()
+            if self.running:  # Only print if we're still supposed to be running
+                print(f"Bluetooth server error: {e}")
     
-    def send_message(self, address: str, content: str) -> bool:
-        """Send message to another device"""
+    def _handle_client(self, client_socket):
+        """Handle a connected client"""
         try:
-            sock = bluetooth.BluetoothSocket(bluetooth.RFCOMM)
-            
-            # Try to discover service on target device
-            service_matches = bluetooth.find_service(
-                uuid=self.uuid,
-                address=address
-            )
-            
-            if len(service_matches) == 0:
-                print(f"No service found on {address}")
-                return False
-                
-            first_match = service_matches[0]
-            port = first_match["port"]
-            host = first_match["host"]
-            
-            # Connect and send message
-            sock.connect((host, port))
-            
-            message = {
-                'id': self.generate_message_id(),
-                'type': 'message',
-                'sender': self.device_name,
-                'sender_address': bluetooth.read_local_bdaddr()[0],
-                'content': content,
-                'timestamp': datetime.now().isoformat(),
-                'checksum': self.calculate_checksum(content)
-            }
-            
-            sock.send(json.dumps(message).encode('utf-8'))
-            
-            # Wait for acknowledgement
-            ack_data = sock.recv(1024)
-            ack = json.loads(ack_data.decode('utf-8'))
-            
+            while self.running:
+                try:
+                    client_socket.settimeout(1.0)
+                    data = client_socket.recv(1024)
+                    if data:
+                        message = data.decode('utf-8')
+                        print(f"Received: {message}")
+                        
+                        # Parse message (format: "sender:content")
+                        if ':' in message:
+                            sender, content = message.split(':', 1)
+                        else:
+                            sender = "Unknown"
+                            content = message
+                        
+                        self.messages.append({
+                            'sender': sender,
+                            'content': content,
+                            'timestamp': time.time(),
+                            'read': False
+                        })
+                except:
+                    # Timeout - just continue
+                    pass
+        finally:
+            client_socket.close()
+    
+    def stop_service(self):
+        """Stop Bluetooth service"""
+        self.running = False
+        
+        # Close all client sockets
+        for sock in self.client_sockets:
+            try:
+                sock.close()
+            except:
+                pass
+        
+        # Close server socket
+        if self.server_socket:
+            try:
+                self.server_socket.close()
+            except:
+                pass
+        
+        print("Bluetooth service stopped")
+    
+    def discover_devices(self, duration: int = 8) -> List[str]:
+        """Discover nearby Bluetooth devices"""
+        try:
+            devices = discover_devices(duration=duration, lookup_names=True)
+            return devices
+        except Exception as e:
+            print(f"Error discovering devices: {e}")
+            return []
+    
+    def send_message(self, target_address: str, message: str) -> bool:
+        """Send a message to another device"""
+        try:
+            sock = BluetoothSocket(bluetooth.RFCOMM)
+            sock.connect((target_address, 1))
+            data = f"{self.device_name}:{message}".encode('utf-8')
+            sock.send(data)
             sock.close()
-            
-            if ack.get('status') == 'received':
-                print(f"Message sent successfully to {address}")
-                return True
-            else:
-                return False
-                
+            return True
         except Exception as e:
             print(f"Error sending message: {e}")
             return False
     
-    def discover_devices(self, timeout=8) -> List[Dict]:
-        """Discover nearby Bluetooth devices"""
-        print("Discovering devices...")
-        devices = bluetooth.discover_devices(
-            duration=timeout,
-            lookup_names=True,
-            flush_cache=True
-        )
-        
-        result = []
-        for addr, name in devices:
-            # Check if device is running our service
-            services = bluetooth.find_service(uuid=self.uuid, address=addr)
-            if services:
-                result.append({
-                    'address': addr,
-                    'name': name,
-                    'service_available': True
-                })
-            else:
-                result.append({
-                    'address': addr,
-                    'name': name,
-                    'service_available': False
-                })
-        
-        return result
-    
-    def _process_queue(self):
-        """Process received messages from queue"""
-        while self.running:
-            try:
-                msg_type, data = self.message_queue.get(timeout=1)
-                
-                if msg_type == 'message':
-                    self.messages.append(data)
-                    
-                    # Notify callbacks
-                    for callback in self.callbacks:
-                        callback(data)
-                    
-                    # Play notification sound
-                    self.play_notification_sound()
-                    
-                    # Trim old messages
-                    if len(self.messages) > self.max_messages:
-                        self.messages = self.messages[-self.max_messages:]
-                    
-                    print(f"Received message from {data.get('sender')}: {data.get('content')}")
-                    
-            except queue.Empty:
-                continue
-            except Exception as e:
-                print(f"Error processing queue: {e}")
-    
     def get_messages(self) -> List[Dict]:
-        """Get all messages"""
-        return self.messages.copy()
-    
-    def get_unread_count(self) -> int:
-        """Count unread messages"""
-        return sum(1 for msg in self.messages if not msg.get('read', False))
-    
-    def mark_as_read(self, message_id: str):
-        """Mark message as read"""
-        for msg in self.messages:
-            if msg.get('id') == message_id:
-                msg['read'] = True
-                break
+        """Get all received messages"""
+        return self.messages
     
     def has_new_messages(self) -> bool:
-        """Check for new messages"""
-        return self.get_unread_count() > 0
+        """Check if there are unread messages"""
+        return any(not msg.get('read', False) for msg in self.messages)
     
-    def register_callback(self, callback: Callable):
-        """Register callback for new messages"""
-        self.callbacks.append(callback)
+    def mark_as_read(self, index: int):
+        """Mark a message as read"""
+        if 0 <= index < len(self.messages):
+            self.messages[index]['read'] = True
     
-    def calculate_checksum(self, data: str) -> str:
-        """Calculate checksum for message verification"""
-        return hashlib.md5(data.encode('utf-8')).hexdigest()
-    
-    # Continuing from where you left off...
-
-    def verify_message(self, message: Dict) -> bool:
-        """Verify message integrity"""
-        expected_checksum = message.get('checksum')
-        if not expected_checksum:
-            print("Message missing checksum")
-            return False
-            
-        content = message.get('content', '')
-        calculated_checksum = self.calculate_checksum(content)
+    def broadcast_score(self, score: int):
+        """Broadcast a high score to nearby devices"""
+        message = f"HIGH_SCORE:{score}"
+        # In a real implementation, this would broadcast to all nearby devices
+        print(f"Broadcasting score: {score}")
         
-        if expected_checksum != calculated_checksum:
-            print(f"Checksum mismatch for message from {message.get('sender')}")
-            return False
-            
-        return True
-    
-    def generate_message_id(self) -> str:
-        """Generate unique message ID"""
-        timestamp = datetime.now().strftime("%Y%m%d%H%M%S%f")
-        random_suffix = hashlib.md5(timestamp.encode()).hexdigest()[:8]
-        return f"msg_{timestamp}_{random_suffix}"
-    
-    def load_paired_devices(self) -> List[str]:
-        """Load list of previously paired devices"""
-        try:
-            with open('paired_devices.json', 'r') as f:
-                return json.load(f)
-        except (FileNotFoundError, json.JSONDecodeError):
-            return []
-    
-    def save_paired_devices(self):
-        """Save paired devices to file"""
-        with open('paired_devices.json', 'w') as f:
-            json.dump(self.paired_devices, f, indent=2)
-    
-    def add_paired_device(self, address: str):
-        """Add device to paired list"""
-        if address not in self.paired_devices:
-            self.paired_devices.append(address)
-            self.save_paired_devices()
-    
-    def play_notification_sound(self):
-        """Play sound when new message arrives"""
-        try:
-            # Simple beep sound (you can replace with actual audio file)
-            import os
-            os.system('beep -f 1000 -l 100 2>/dev/null || echo "Beep!"')
-        except:
-            pass  # Sound not critical
-    
-    def stop_service(self):
-        """Stop Bluetooth service gracefully"""
-        self.running = False
-        
-        # Close sockets
-        if self.server_socket:
-            self.server_socket.close()
-        if self.client_socket:
-            self.client_socket.close()
-        
-        # Wait for threads to finish
-        if self.server_thread:
-            self.server_thread.join(timeout=2)
-        if self.receiver_thread:
-            self.receiver_thread.join(timeout=2)
-        
-        print("Bluetooth service stopped")
-    
-    def get_connected_devices(self) -> List[Dict]:
-        """Get list of currently connected devices"""
-        # This is a simplified version - in reality you'd track connections
-        return []
-    
-    def send_file(self, address: str, filepath: str, description: str = "") -> bool:
-        """Send a file to another device"""
-        try:
-            if not os.path.exists(filepath):
-                print(f"File not found: {filepath}")
-                return False
-            
-            # Get file info
-            filesize = os.path.getsize(filepath)
-            filename = os.path.basename(filepath)
-            
-            # Send metadata first
-            metadata = {
-                'id': self.generate_message_id(),
-                'type': 'file_transfer',
-                'sender': self.device_name,
-                'filename': filename,
-                'filesize': filesize,
-                'description': description,
-                'timestamp': datetime.now().isoformat()
-            }
-            
-            # Send metadata
-            if not self.send_message(address, json.dumps(metadata)):
-                return False
-            
-            # Wait for ready signal
-            # (You'd need to implement this handshake)
-            
-            # Send file data in chunks
-            chunk_size = 4096
-            with open(filepath, 'rb') as f:
-                while chunk := f.read(chunk_size):
-                    # Send chunk via Bluetooth
-                    # (Simplified - real implementation needs protocol)
-                    pass
-            
-            print(f"File {filename} sent to {address}")
-            return True
-            
-        except Exception as e:
-            print(f"Error sending file: {e}")
-            return False
-    
-    def __del__(self):
-        """Cleanup on destruction"""
-        self.stop_service()
+        # For now, just add to own messages as a demo
+        self.messages.append({
+            'sender': 'SELF',
+            'content': f"Your score {score} was broadcast",
+            'timestamp': time.time(),
+            'read': False
+        })

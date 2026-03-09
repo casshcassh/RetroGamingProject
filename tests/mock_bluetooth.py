@@ -29,7 +29,26 @@ def lookup_name(address, timeout=10):
 class BluetoothSocket:
     """Mock Bluetooth socket"""
     def __init__(self, proto=None, _sock=None):
-        print("[MOCK] Creating Bluetooth socket")
+        self.proto = proto
+        print(f"[MOCK] Creating Bluetooth socket with protocol {proto}")
+    
+    def bind(self, address):
+        print(f"[MOCK] Binding to {address}")
+        return True
+    
+    def listen(self, backlog):
+        print(f"[MOCK] Listening with backlog {backlog}")
+        return True
+    
+    def settimeout(self, timeout):
+        print(f"[MOCK] Setting timeout to {timeout}")
+        pass
+    
+    def accept(self):
+        """Mock accept - returns a new socket and address"""
+        print("[MOCK] Accepting connection...")
+        # Simulate a client connection
+        return (BluetoothSocket(), ("00:11:22:33:44:55", 1))
     
     def connect(self, address):
         print(f"[MOCK] Connecting to {address}")

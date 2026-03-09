@@ -1,263 +1,336 @@
 """
-Animation system for UI effects
+Animation classes for UI transitions and effects
 """
+
 import pygame
 import math
-from typing import Callable, Optional, Any
-from dataclasses import dataclass
-from enum import Enum
+from typing import Callable, Optional
 
-class EasingFunction(Enum):
-    LINEAR = "linear"
-    EASE_IN = "ease_in"
-    EASE_OUT = "ease_out"
-    EASE_IN_OUT = "ease_in_out"
-    BOUNCE = "bounce"
-    ELASTIC = "elastic"
-
-@dataclass
 class Animation:
-    """Base animation class"""
-    duration: float  # seconds
-    easing: EasingFunction
-    on_complete: Optional[Callable]
-    start_time: float = 0
-    running: bool = False
-
-class ValueAnimation(Animation):
-    """Animate a numeric value"""
+    """Base class for all animations"""
     
-    def __init__(self, start_value: float, end_value: float, duration: float,
-                 easing: EasingFunction = EasingFunction.LINEAR,
-                 on_update: Optional[Callable] = None,
-                 on_complete: Optional[Callable] = None):
-        super().__init__(duration, easing, on_complete)
-        
-        self.start_value = start_value
-        self.end_value = end_value
-        self.on_update = on_update
-        self.current_value = start_value
-    
-    def update(self, current_time: float) -> bool:
-        """Update animation, return True if complete"""
-        if not self.running:
-            return False
-        
-        elapsed = current_time - self.start_time
-        progress = min(elapsed / self.duration, 1.0)
-        
-        # Apply easing
-        eased_progress = self._apply_easing(progress)
-        
-        # Calculate current value
-        self.current_value = (self.start_value + 
-                            (self.end_value - self.start_value) * eased_progress)
-        
-        # Call update callback
-        if self.on_update:
-            self.on_update(self.current_value)
-        
-        # Check if complete
-        if progress >= 1.0:
-            self.running = False
-            if self.on_complete:
-                self.on_complete()
-            return True
-        
-        return False
-    
-    def _apply_easing(self, t: float) -> float:
-        """Apply easing function to progress"""
-        if self.easing == EasingFunction.LINEAR:
-            return t
-        
-        elif self.easing == EasingFunction.EASE_IN:
-            return t * t
-        
-        elif self.easing == EasingFunction.EASE_OUT:
-            return 1 - (1 - t) * (1 - t)
-        
-        elif self.easing == EasingFunction.EASE_IN_OUT:
-            if t < 0.5:
-                return 2 * t * t
-            else:
-                return 1 - (-2 * t + 2) ** 2 / 2
-        
-        elif self.easing == EasingFunction.BOUNCE:
-            if t < 1 / 2.75:
-                return 7.5625 * t * t
-            elif t < 2 / 2.75:
-                t -= 1.5 / 2.75
-                return 7.5625 * t * t + 0.75
-            elif t < 2.5 / 2.75:
-                t -= 2.25 / 2.75
-                return 7.5625 * t * t + 0.9375
-            else:
-                t -= 2.625 / 2.75
-                return 7.5625 * t * t + 0.984375
-        
-        elif self.easing == EasingFunction.ELASTIC:
-            if t == 0 or t == 1:
-                return t
-            return -math.pow(2, 10 * t - 10) * math.sin((t * 10 - 10.75) * (2 * math.pi) / 3)
-        
-        return t
-    
-    def start(self, start_time: float):
-        """Start animation"""
-        self.start_time = start_time
-        self.running = True
-        self.current_value = self.start_value
-    
-    def stop(self):
-        """Stop animation"""
-        self.running = False
-
-class FadeAnimation(ValueAnimation):
-    """Fade in/out animation"""
-    
-    def __init__(self, target, duration: float = 0.5,
-                 start_alpha: float = 0.0, end_alpha: float = 1.0,
-                 easing: EasingFunction = EasingFunction.EASE_IN_OUT):
-        super().__init__(start_alpha, end_alpha, duration, easing)
-        
-        self.target = target
-    
-    def update(self, current_time: float) -> bool:
-        complete = super().update(current_time)
-        
-        # Apply alpha to target if it has set_alpha method
-        if hasattr(self.target, 'set_alpha'):
-            self.target.set_alpha(int(self.current_value * 255))
-        
-        return complete
-
-class SlideAnimation(ValueAnimation):
-    """Slide animation for UI elements"""
-    
-    def __init__(self, target, duration: float = 0.3,
-                 start_pos: tuple = None, end_pos: tuple = None,
-                 easing: EasingFunction = EasingFunction.EASE_OUT):
-        
-        # Default to sliding in from left
-        if start_pos is None:
-            start_pos = (-target.rect.width, target.rect.y)
-        if end_pos is None:
-            end_pos = (target.rect.x, target.rect.y)
-        
-        # Create animations for x and y separately
-        self.x_animation = ValueAnimation(
-            start_pos[0], end_pos[0], duration, easing
-        )
-        self.y_animation = ValueAnimation(
-            start_pos[1], end_pos[1], duration, easing
-        )
-        
-        self.target = target
+    def __init__(self, duration: float = 0.5, callback: Optional[Callable] = None):
         self.duration = duration
-        self.easing = easing
-        self.on_complete = None
-        self.start_time = 0
+        self.callback = callback
+        self.elapsed = 0
         self.running = False
-    
-    def update(self, current_time: float) -> bool:
-        if not self.running:
-            return False
+        self.completed = False
         
-        # Update both animations
-        x_complete = self.x_animation.update(current_time)
-        y_complete = self.y_animation.update(current_time)
-        
-        # Update target position
-        if hasattr(self.target, 'set_position'):
-            self.target.set_position(
-                int(self.x_animation.current_value),
-                int(self.y_animation.current_value)
-            )
-        
-        # Check if complete
-        if x_complete and y_complete:
-            self.running = False
-            if self.on_complete:
-                self.on_complete()
-            return True
-        
-        return False
-    
-    def start(self, start_time: float):
-        """Start animation"""
-        self.start_time = start_time
+    def start(self):
+        """Start the animation"""
         self.running = True
-        self.x_animation.start(start_time)
-        self.y_animation.start(start_time)
+        self.completed = False
+        self.elapsed = 0
+        
+    def stop(self):
+        """Stop the animation"""
+        self.running = False
+        
+    def update(self, dt: float) -> bool:
+        """
+        Update animation state
+        Returns True if animation is still running
+        """
+        if not self.running or self.completed:
+            return False
+            
+        self.elapsed += dt
+        
+        if self.elapsed >= self.duration:
+            self.completed = True
+            self.running = False
+            if self.callback:
+                self.callback()
+            return False
+            
+        return True
+    
+    def get_progress(self) -> float:
+        """Get animation progress (0.0 to 1.0)"""
+        if self.duration == 0:
+            return 1.0
+        return min(1.0, self.elapsed / self.duration)
 
-class AnimationManager:
-    """Manages multiple animations"""
+
+class FadeTransition(Animation):
+    """
+    Fade transition effect between screens
+    Can fade to black and back
+    """
     
-    def __init__(self):
-        self.animations = []
-        self.current_time = 0
-    
-    def add(self, animation: Animation) -> Animation:
-        """Add animation to manager"""
-        animation.start(self.current_time)
-        self.animations.append(animation)
-        return animation
-    
-    def remove(self, animation: Animation):
-        """Remove animation from manager"""
-        if animation in self.animations:
-            self.animations.remove(animation)
-    
-    def update(self, dt: float):
-        """Update all animations"""
-        self.current_time += dt
+    def __init__(self, screen: pygame.Surface, fade_color: tuple = (0, 0, 0), 
+                 duration: float = 0.3, callback: Optional[Callable] = None):
+        super().__init__(duration, callback)
+        self.screen = screen
+        self.fade_color = fade_color
+        self.fade_surface = pygame.Surface(screen.get_size())
+        self.fade_surface.fill(fade_color)
+        self.mode = "fade_out"  # fade_out or fade_in
         
-        # Update animations and remove completed ones
-        completed = []
-        for animation in self.animations:
-            if animation.update(self.current_time):
-                completed.append(animation)
+    def start_fade_out(self):
+        """Start fading out (screen to black)"""
+        self.mode = "fade_out"
+        self.start()
         
-        for animation in completed:
-            self.animations.remove(animation)
-    
-    def clear(self):
-        """Clear all animations"""
-        self.animations.clear()
-    
-    def create_fade_in(self, target, duration: float = 0.5) -> FadeAnimation:
-        """Create fade in animation"""
-        return FadeAnimation(target, duration, 0.0, 1.0)
-    
-    def create_fade_out(self, target, duration: float = 0.5) -> FadeAnimation:
-        """Create fade out animation"""
-        return FadeAnimation(target, duration, 1.0, 0.0)
-    
-    def create_slide_in(self, target, direction: str = 'left', 
-                       duration: float = 0.3) -> SlideAnimation:
-        """Create slide in animation from specified direction"""
-        screen_width = pygame.display.get_surface().get_width()
-        screen_height = pygame.display.get_surface().get_height()
+    def start_fade_in(self):
+        """Start fading in (black to screen)"""
+        self.mode = "fade_in"
+        self.start()
         
-        if direction == 'left':
-            start_pos = (-target.rect.width, target.rect.y)
-        elif direction == 'right':
-            start_pos = (screen_width, target.rect.y)
-        elif direction == 'top':
-            start_pos = (target.rect.x, -target.rect.height)
-        elif direction == 'bottom':
-            start_pos = (target.rect.x, screen_height)
+    def draw(self, screen: pygame.Surface):
+        """Draw the fade overlay"""
+        if not self.running and not self.completed:
+            return
+            
+        progress = self.get_progress()
+        
+        if self.mode == "fade_out":
+            alpha = int(255 * progress)
+        else:  # fade_in
+            alpha = int(255 * (1 - progress))
+            
+        self.fade_surface.set_alpha(alpha)
+        screen.blit(self.fade_surface, (0, 0))
+
+
+class SlideAnimation(Animation):
+    """
+    Slide animation for moving elements on/off screen
+    """
+    
+    def __init__(self, rect: pygame.Rect, start_pos: tuple, end_pos: tuple,
+                 duration: float = 0.5, callback: Optional[Callable] = None):
+        super().__init__(duration, callback)
+        self.rect = rect
+        self.start_pos = start_pos
+        self.end_pos = end_pos
+        
+    def update(self, dt: float) -> bool:
+        """Update animation and return True if still running"""
+        if not super().update(dt):
+            return False
+            
+        progress = self.get_progress()
+        
+        # Ease out cubic for smooth movement
+        progress = 1 - pow(1 - progress, 3)
+        
+        # Calculate current position
+        x = self.start_pos[0] + (self.end_pos[0] - self.start_pos[0]) * progress
+        y = self.start_pos[1] + (self.end_pos[1] - self.start_pos[1]) * progress
+        
+        self.rect.x = int(x)
+        self.rect.y = int(y)
+        
+        return True
+
+
+class PulseAnimation(Animation):
+    """
+    Pulsing scale animation for buttons or highlights
+    """
+    
+    def __init__(self, surface: pygame.Surface, scale_range: tuple = (1.0, 1.1),
+                 duration: float = 0.5, callback: Optional[Callable] = None):
+        super().__init__(duration, callback)
+        self.original_surface = surface
+        self.scale_range = scale_range
+        self.current_scale = 1.0
+        
+    def update(self, dt: float) -> bool:
+        """Update animation and return True if still running"""
+        if not super().update(dt):
+            return False
+            
+        progress = self.get_progress()
+        
+        # Oscillate between min and max scale using sine wave
+        t = progress * 2 * math.pi
+        scale_range = self.scale_range[1] - self.scale_range[0]
+        self.current_scale = self.scale_range[0] + (math.sin(t) + 1) / 2 * scale_range
+        
+        return True
+    
+    def get_surface(self) -> pygame.Surface:
+        """Get the scaled surface"""
+        if self.current_scale == 1.0:
+            return self.original_surface
+            
+        new_size = (int(self.original_surface.get_width() * self.current_scale),
+                   int(self.original_surface.get_height() * self.current_scale))
+        return pygame.transform.scale(self.original_surface, new_size)
+
+
+class BlinkAnimation(Animation):
+    """
+    Blinking animation for visibility
+    """
+    
+    def __init__(self, duration: float = 1.0, blinks_per_second: int = 2,
+                 callback: Optional[Callable] = None):
+        super().__init__(duration, callback)
+        self.blinks_per_second = blinks_per_second
+        self.visible = True
+        
+    def update(self, dt: float) -> bool:
+        """Update animation and return True if still running"""
+        if not super().update(dt):
+            self.visible = True  # Ensure visible when done
+            return False
+            
+        # Calculate blink state
+        blink_cycle = 1.0 / self.blinks_per_second
+        current_cycle = self.elapsed % blink_cycle
+        self.visible = current_cycle < (blink_cycle / 2)
+        
+        return True
+
+
+class ColorTransition(Animation):
+    """
+    Smooth color transition animation
+    """
+    
+    def __init__(self, start_color: tuple, end_color: tuple, 
+                 duration: float = 0.5, callback: Optional[Callable] = None):
+        super().__init__(duration, callback)
+        self.start_color = start_color
+        self.end_color = end_color
+        self.current_color = start_color
+        
+    def update(self, dt: float) -> bool:
+        """Update animation and return True if still running"""
+        if not super().update(dt):
+            self.current_color = self.end_color
+            return False
+            
+        progress = self.get_progress()
+        
+        # Ease in-out
+        progress = progress * progress * (3 - 2 * progress)
+        
+        # Interpolate colors
+        r = int(self.start_color[0] + (self.end_color[0] - self.start_color[0]) * progress)
+        g = int(self.start_color[1] + (self.end_color[1] - self.start_color[1]) * progress)
+        b = int(self.start_color[2] + (self.end_color[2] - self.start_color[2]) * progress)
+        
+        self.current_color = (r, g, b)
+        
+        return True
+    
+    def get_color(self) -> tuple:
+        """Get current color"""
+        return self.current_color
+
+
+class SlideTransition(Animation):
+    """
+    Slide transition between two surfaces
+    """
+    
+    def __init__(self, screen: pygame.Surface, direction: str = "left",
+                 duration: float = 0.3, callback: Optional[Callable] = None):
+        super().__init__(duration, callback)
+        self.screen = screen
+        self.direction = direction
+        self.old_surface = None
+        self.new_surface = None
+        self.offset = 0
+        
+    def start_transition(self, old_surface: pygame.Surface, new_surface: pygame.Surface):
+        """Start the slide transition"""
+        self.old_surface = old_surface.copy()
+        self.new_surface = new_surface.copy()
+        self.start()
+        
+    def update(self, dt: float) -> bool:
+        """Update animation and return True if still running"""
+        if not super().update(dt):
+            return False
+            
+        progress = self.get_progress()
+        
+        # Calculate offset based on direction
+        screen_width = self.screen.get_width()
+        
+        if self.direction == "left":
+            self.offset = int(screen_width * (1 - progress))
+        elif self.direction == "right":
+            self.offset = int(-screen_width * (1 - progress))
+        elif self.direction == "up":
+            self.offset = int(self.screen.get_height() * (1 - progress))
+        elif self.direction == "down":
+            self.offset = int(-self.screen.get_height() * (1 - progress))
+            
+        return True
+    
+    def draw(self, screen: pygame.Surface):
+        """Draw the transition"""
+        if not self.old_surface or not self.new_surface:
+            return
+            
+        if self.direction in ["left", "right"]:
+            # Horizontal slide
+            screen.blit(self.old_surface, (self.offset, 0))
+            
+            if self.direction == "left":
+                screen.blit(self.new_surface, (self.offset - screen.get_width(), 0))
+            else:
+                screen.blit(self.new_surface, (self.offset + screen.get_width(), 0))
         else:
-            start_pos = (target.rect.x, target.rect.y)
-        
-        end_pos = (target.rect.x, target.rect.y)
-        
-        return SlideAnimation(target, duration, start_pos, end_pos)
+            # Vertical slide
+            screen.blit(self.old_surface, (0, self.offset))
+            
+            if self.direction == "up":
+                screen.blit(self.new_surface, (0, self.offset - screen.get_height()))
+            else:
+                screen.blit(self.new_surface, (0, self.offset + screen.get_height()))
+
+
+class ZoomTransition(Animation):
+    """
+    Zoom transition effect
+    """
     
-    def is_animating(self, target: Any) -> bool:
-        """Check if target is currently being animated"""
-        for animation in self.animations:
-            if hasattr(animation, 'target') and animation.target == target:
-                return True
-        return False
+    def __init__(self, screen: pygame.Surface, zoom_in: bool = True,
+                 duration: float = 0.3, callback: Optional[Callable] = None):
+        super().__init__(duration, callback)
+        self.screen = screen
+        self.zoom_in = zoom_in
+        self.surface = None
+        self.scale = 1.0
+        
+    def start_transition(self, surface: pygame.Surface):
+        """Start the zoom transition"""
+        self.surface = surface.copy()
+        self.start()
+        
+    def update(self, dt: float) -> bool:
+        """Update animation and return True if still running"""
+        if not super().update(dt):
+            return False
+            
+        progress = self.get_progress()
+        
+        if self.zoom_in:
+            self.scale = 0.5 + 0.5 * progress
+        else:
+            self.scale = 1.5 - 0.5 * progress
+            
+        return True
+    
+    def draw(self, screen: pygame.Surface):
+        """Draw the transition"""
+        if not self.surface:
+            return
+            
+        # Scale surface
+        new_size = (int(self.surface.get_width() * self.scale),
+                   int(self.surface.get_height() * self.scale))
+        scaled = pygame.transform.scale(self.surface, new_size)
+        
+        # Center on screen
+        x = (screen.get_width() - new_size[0]) // 2
+        y = (screen.get_height() - new_size[1]) // 2
+        
+        screen.blit(scaled, (x, y))
