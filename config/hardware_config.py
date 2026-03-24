@@ -5,21 +5,26 @@ class HardwareConfig:
     
     # Button mappings (BCM numbering)
     BUTTONS = {
+        #D-Pad
         'UP': 5,
         'DOWN': 6,
         'LEFT': 13,
         'RIGHT': 19,
-        'A': 26,
-        'B': 16,
-        'X': 20,
-        'Y': 21,
-        'START': 12,
-        'SELECT': 25,
-        'MENU': 24,
-        'L1': 17,
-        'R1': 27,
-        'L2': 22,
-        'R2': 23,
+        
+        #Action Buttons
+        'A': 26, #select in menus
+        'B': 16, #back/cancel in menus
+    
+        #start/menu
+        'START': 12, #start/pause
+        'Select': 4, #Game selection menu,Comm bluetooth from man menu
+        #'X': 20,
+        #'Y': 21,
+        #'SELECT': 25,
+        #'L1': 17,
+        #'R1': 27,
+        #'L2': 22,
+        #'R2': 23,
     }
     
 
@@ -28,7 +33,7 @@ class HardwareConfig:
         'DC': 24,
         'RST': 25,
         'CS': 8,
-        'BUSY': 7,
+    
     }
     
     # LED indicators

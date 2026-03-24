@@ -1,6 +1,8 @@
 """
-GPIO controller for physical button input
+Raspberry Pi GPIO controller for physical button input
+This file should be renamed from gpio_controller.py to gpio_controller_rpi.py
 """
+
 import RPi.GPIO as GPIO
 import threading
 import time

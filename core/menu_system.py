@@ -447,6 +447,15 @@ class MainMenu:
                     if self.state != MenuState.MAIN:
                         print("Returning to main menu...")
                         self.change_state(MenuState.MAIN)
+                # ADD SELECT BUTTON HANDLING HERE
+                elif event.key == pygame.K_SPACE or event.key == pygame.K_s:
+                    # K_SPACE or K_s as keyboard fallback for SELECT
+                    self.handle_select_button()
+    
+        # ALSO ADD GPIO SELECT BUTTON HANDLING
+        if hasattr(self.gpio, 'is_pressed'):
+            if self.gpio.is_pressed('SELECT'):  # Assuming your gpio controller has this method
+                self.handle_select_button()
     
     def draw(self, screen):
         """Draw menu to screen"""

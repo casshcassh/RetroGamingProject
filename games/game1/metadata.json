@@ -1,0 +1,22 @@
+{
+    "name": "Flappy Bird",
+    "author": "[Your Name]",
+    "version": "2.0.0",
+    "description": "Navigate a bird through pipes. Features delta-time physics, collision detection algorithms, A* pathfinding, and AI decision making.",
+    "thumbnail": "flappy_bird.png",
+    "controls": {
+        "flap": "SPACE or A button",
+        "menu": "ESC or START button",
+        "restart": "SPACE after game over"
+    },
+    "algorithms": [
+        "AABB Collision Detection",
+        "Sweep and Prune",
+        "Spatial Partitioning",
+        "Pixel-Perfect Collision",
+        "A* Pathfinding",
+        "State Machine AI",
+        "Decision Tree AI",
+        "Verlet Integration"
+    ]
+}
